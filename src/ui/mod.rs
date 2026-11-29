@@ -10,8 +10,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
+use std::time::{Duration, Instant};
 
-use eframe::egui::{self, ColorImage, RichText, TextureHandle, TextureOptions};
+use eframe::egui::{self, Color32, ColorImage, RichText, TextureFilter, TextureHandle, TextureOptions, TextureWrapMode};
 use image::RgbaImage;
 use serde::{Deserialize, Serialize};
 
@@ -131,6 +132,7 @@ pub struct CoverWallApp {
     pub mode: AppMode,
     pub banner: Option<(bool, String)>,
     pub logo_texture: Option<TextureHandle>,
+    pub checkerboard_texture: TextureHandle,
 
     // Extractor state
     pub extract_source: String,
@@ -156,8 +158,10 @@ pub struct CoverWallApp {
     excluded_covers: HashSet<String>,
     has_saved_settings: bool,
     last_saved_settings: AppSettings,
+    pending_save_since: Option<Instant>,
     preview_generation: u64,
     last_preview_params: Option<(RenderParams, Vec<PathBuf>)>,
+    pending_preview: Option<(Instant, (RenderParams, Vec<PathBuf>))>,
 
     rx: Receiver<WorkerEvent>,
     tx: mpsc::Sender<WorkerEvent>,
@@ -180,6 +184,23 @@ impl CoverWallApp {
                 .load_texture("app_logo", color_img, TextureOptions::LINEAR)
         });
 
+        let c1 = Color32::from_rgb(28, 28, 34);
+        let c2 = Color32::from_rgb(40, 40, 48);
+        let checker_img = ColorImage {
+            size: [2, 2],
+            pixels: vec![c1, c2, c2, c1],
+        };
+        let checkerboard_texture = cc.egui_ctx.load_texture(
+            "checkerboard_tile",
+            checker_img,
+            TextureOptions {
+                magnification: TextureFilter::Nearest,
+                minification: TextureFilter::Nearest,
+                wrap_mode: TextureWrapMode::Repeat,
+                ..Default::default()
+            },
+        );
+
         let excluded_covers: HashSet<String> = saved.excluded_covers.iter().cloned().collect();
 
         let mut app = Self {
@@ -188,6 +209,7 @@ impl CoverWallApp {
             mode: saved.mode,
             banner: None,
             logo_texture,
+            checkerboard_texture,
             extract_source: saved.extract_source.clone(),
             extract_output: saved.extract_output.clone(),
             extract_running: false,
@@ -209,8 +231,10 @@ impl CoverWallApp {
             excluded_covers,
             has_saved_settings,
             last_saved_settings: saved,
+            pending_save_since: None,
             preview_generation: 0,
             last_preview_params: None,
+            pending_preview: None,
             rx,
             tx,
         };
@@ -249,18 +273,36 @@ impl CoverWallApp {
         }
     }
 
-    fn persist_if_changed(&mut self) {
+    fn persist_if_changed(&mut self, ctx: &egui::Context) {
         let current = self.snapshot_settings();
         if current != self.last_saved_settings {
-            save_settings_to_disk(&current);
-            self.last_saved_settings = current;
+            let now = Instant::now();
+            match self.pending_save_since {
+                Some(since) if now.duration_since(since) >= Duration::from_millis(500) => {
+                    save_settings_to_disk(&current);
+                    self.last_saved_settings = current;
+                    self.pending_save_since = None;
+                }
+                Some(_) => {
+                    ctx.request_repaint_after(Duration::from_millis(250));
+                }
+                None => {
+                    self.pending_save_since = Some(now);
+                    ctx.request_repaint_after(Duration::from_millis(520));
+                }
+            }
+        } else {
+            self.pending_save_since = None;
         }
     }
 
     pub fn reload_covers(&mut self, ctx: egui::Context) {
         let dir = PathBuf::from(&self.covers_dir);
         if !dir.exists() {
-            self.banner = Some((true, format!("Covers folder not found: {}", dir.display())));
+            self.banner = Some((
+                true,
+                format!("{}: {}", self.language.strings().err_covers_not_found, dir.display()),
+            ));
             return;
         }
         self.covers_loading = true;
@@ -341,8 +383,36 @@ impl CoverWallApp {
 
         let current_key = (self.params.clone(), selected_paths);
         if self.last_preview_params.as_ref() == Some(&current_key) {
+            self.pending_preview = None;
             return;
         }
+
+        // Render immediately on first load; debounce 90ms while dragging sliders
+        let should_render = if self.preview_texture.is_none() {
+            true
+        } else {
+            let now = Instant::now();
+            match &mut self.pending_preview {
+                Some((since, key)) if *key == current_key => {
+                    if now.duration_since(*since) >= Duration::from_millis(90) {
+                        true
+                    } else {
+                        ctx.request_repaint_after(Duration::from_millis(45));
+                        false
+                    }
+                }
+                _ => {
+                    self.pending_preview = Some((now, current_key.clone()));
+                    ctx.request_repaint_after(Duration::from_millis(95));
+                    false
+                }
+            }
+        };
+
+        if !should_render {
+            return;
+        }
+        self.pending_preview = None;
         self.last_preview_params = Some(current_key);
 
         self.preview_generation += 1;
@@ -455,15 +525,10 @@ impl CoverWallApp {
                     match res {
                         Ok(summary) => {
                             let msg = if summary.cancelled {
-                                format!(
-                                    "Extraction cancelled ({} covers saved).",
-                                    summary.extracted_count
-                                )
+                                self.language.format_extract_cancelled(summary.extracted_count)
                             } else {
-                                format!(
-                                    "Extracted {} unique album covers ({} missing).",
-                                    summary.extracted_count, summary.missing_count
-                                )
+                                self.language
+                                    .format_extract_done(summary.extracted_count, summary.missing_count)
                             };
                             self.banner = Some((false, msg));
                             let thumb_paths: Vec<PathBuf> = summary
@@ -567,7 +632,10 @@ impl CoverWallApp {
                                 .filter_map(|p| p.file_name().and_then(|n| n.to_str()))
                                 .map(ToOwned::to_owned)
                                 .collect();
-                            self.banner = Some((false, format!("Exported: {}", names.join(", "))));
+                            self.banner = Some((
+                                false,
+                                format!("{}: {}", self.language.strings().msg_exported, names.join(", ")),
+                            ));
                         }
                         Err(err) => {
                             self.banner = Some((true, err));
@@ -675,7 +743,7 @@ impl eframe::App for CoverWallApp {
             AppMode::Extractor => extractor_view::show(self, ctx),
         }
 
-        self.persist_if_changed();
+        self.persist_if_changed(ctx);
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {

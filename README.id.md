@@ -9,7 +9,7 @@
 [English](README.md) | **Bahasa Indonesia** | [简体中文](README.zh.md)
 
 ![Rust](https://img.shields.io/badge/Rust-100%25%20Pure-F25643?style=flat-square&logo=rust&logoColor=white)
-![Version](https://img.shields.io/badge/Version-v0.1.0-00C9D1?style=flat-square)
+![Version](https://img.shields.io/badge/Version-v0.1.1-00C9D1?style=flat-square)
 ![GUI](https://img.shields.io/badge/GUI-eframe%20%2F%20egui-313844?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT%20OR%20Apache--2.0-313844?style=flat-square)
 

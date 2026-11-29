@@ -391,52 +391,45 @@ pub fn show(app: &mut CoverWallApp, ctx: &egui::Context) {
             });
             ui.add_space(8.0);
 
-            let avail = ui.available_size();
+            let avail_rect = ui.available_rect_before_wrap();
+            let avail = avail_rect.size();
             if let Some(tex) = &app.preview_texture {
                 let tex_size = tex.size_vec2();
                 let aspect = tex_size.x / tex_size.y.max(1.0);
-                let mut draw_w = avail.x;
+                let max_w = avail.x.max(64.0);
+                let max_h = avail.y.max(64.0);
+                let mut draw_w = max_w;
                 let mut draw_h = draw_w / aspect;
-                if draw_h > avail.y {
-                    draw_h = avail.y;
+                if draw_h > max_h {
+                    draw_h = max_h;
                     draw_w = draw_h * aspect;
                 }
-                let size = Vec2::new(draw_w.max(64.0), draw_h.max(64.0));
-                ui.centered_and_justified(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
-                    if app.params.bg_mode == BackgroundMode::Transparent {
-                        let cell = 14.0_f32;
-                        let c1 = egui::Color32::from_rgb(28, 28, 34);
-                        let c2 = egui::Color32::from_rgb(40, 40, 48);
-                        ui.painter().rect_filled(rect, 0.0, c1);
-                        let cols = (rect.width() / cell).ceil() as i32;
-                        let rows = (rect.height() / cell).ceil() as i32;
-                        for r in 0..rows {
-                            for c in 0..cols {
-                                if (r + c) % 2 == 1 {
-                                    let min = egui::pos2(rect.min.x + c as f32 * cell, rect.min.y + r as f32 * cell);
-                                    let max = egui::pos2(
-                                        (min.x + cell).min(rect.max.x),
-                                        (min.y + cell).min(rect.max.y),
-                                    );
-                                    ui.painter().rect_filled(egui::Rect::from_min_max(min, max), 0.0, c2);
-                                }
-                            }
-                        }
-                    }
+                let size = Vec2::new(draw_w.min(max_w), draw_h.min(max_h));
+                let rect = egui::Rect::from_center_size(avail_rect.center(), size);
+                if app.params.bg_mode == BackgroundMode::Transparent {
+                    let uv = egui::Rect::from_min_max(
+                        egui::pos2(0.0, 0.0),
+                        egui::pos2(rect.width() / 28.0, rect.height() / 28.0),
+                    );
                     ui.painter().image(
-                        tex.id(),
+                        app.checkerboard_texture.id(),
                         rect,
-                        egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                        uv,
                         egui::Color32::WHITE,
                     );
-                    ui.painter().rect_stroke(
-                        rect,
-                        4.0,
-                        egui::Stroke::new(1.0, app.tokens.border_subtle.to_color32()),
-                        egui::StrokeKind::Outside,
-                    );
-                });
+                }
+                ui.painter().image(
+                    tex.id(),
+                    rect,
+                    egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)),
+                    egui::Color32::WHITE,
+                );
+                ui.painter().rect_stroke(
+                    rect,
+                    4.0,
+                    egui::Stroke::new(1.0, app.tokens.border_subtle.to_color32()),
+                    egui::StrokeKind::Outside,
+                );
             } else {
                 ui.centered_and_justified(|ui| {
                     ui.label(

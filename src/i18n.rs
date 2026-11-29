@@ -108,9 +108,26 @@ pub struct Strings {
     pub live_preview: &'static str,
     pub select_one_to_preview: &'static str,
     pub err_select_cover_export: &'static str,
+    pub err_covers_not_found: &'static str,
+    pub msg_exported: &'static str,
 }
 
 impl Language {
+    pub fn format_extract_cancelled(self, extracted: usize) -> String {
+        match self {
+            Self::En => format!("Extraction cancelled ({extracted} covers saved)."),
+            Self::Id => format!("Ekstraksi dibatalkan ({extracted} cover tersimpan)."),
+            Self::Zh => format!("已取消提取（已保存 {extracted} 张封面）。"),
+        }
+    }
+
+    pub fn format_extract_done(self, extracted: usize, missing: usize) -> String {
+        match self {
+            Self::En => format!("Extracted {extracted} unique album covers ({missing} missing)."),
+            Self::Id => format!("Berhasil mengekstrak {extracted} cover album unik ({missing} tidak ada)."),
+            Self::Zh => format!("已成功提取 {extracted} 张唯一专辑封面（缺失 {missing} 张）。"),
+        }
+    }
     pub const fn strings(self) -> Strings {
         match self {
             Self::En => Strings {
@@ -172,6 +189,8 @@ impl Language {
                 live_preview: "Live Preview",
                 select_one_to_preview: "Select at least one cover below to preview.",
                 err_select_cover_export: "Select at least one cover before exporting.",
+                err_covers_not_found: "Covers folder not found",
+                msg_exported: "Exported",
             },
             Self::Id => Strings {
                 app_title: "Cover Wall Studio",
@@ -232,6 +251,8 @@ impl Language {
                 live_preview: "Pratinjau Langsung",
                 select_one_to_preview: "Pilih minimal satu cover di bawah untuk melihat pratinjau.",
                 err_select_cover_export: "Pilih minimal satu cover sebelum mengekspor.",
+                err_covers_not_found: "Folder cover tidak ditemukan",
+                msg_exported: "Berhasil diekspor",
             },
             Self::Zh => Strings {
                 app_title: "Cover Wall Studio",
@@ -292,6 +313,8 @@ impl Language {
                 live_preview: "实时预览",
                 select_one_to_preview: "请在下方至少选择一个封面以进行预览。",
                 err_select_cover_export: "导出前请至少选择一个封面。",
+                err_covers_not_found: "未找到封面目录",
+                msg_exported: "已导出",
             },
         }
     }
